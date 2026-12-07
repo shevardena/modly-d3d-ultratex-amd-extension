@@ -1,0 +1,422 @@
+{
+  "id": "d3d-ultratex",
+  "name": "Direct3D-V3 + UltraTex",
+  "type": "model",
+  "description": "Direct3D-V3 and UltraTex for Modly, on AMD ROCm. Generate Mesh: image -> VecShape coarse mesh -> Direct3D-V3 high-detail geometry. Refine Mesh: Direct3D-V3 re-generates any coarse mesh (e.g. TRELLIS.2 with texture off) as high-detail geometry. Texture Mesh: UltraTex (FLUX.2 Klein 9B, int8) paints the reference image onto any mesh as a baked PBR texture.",
+  "version": "0.2.0",
+  "author": "",
+  "generator_class": "D3DUltraTexGenerator",
+  "vram_gb": 16,
+  "tags": [
+    "image-to-3d",
+    "mesh",
+    "mesh-refine",
+    "texturing",
+    "high-detail",
+    "amd",
+    "rocm"
+  ],
+  "weight_groups": [
+    {
+      "id": "direct3d",
+      "model_sources": [
+        {
+          "id": "direct3d",
+          "provider": "huggingface",
+          "repo_id": "wushuang98/Direct3D-V3",
+          "revision": "eb07ea6f671a7424d365b41ca0119cb981c158b3",
+          "destination": "direct3d",
+          "include_prefixes": [
+            "config.json",
+            "model_index.json",
+            "shape_transformers_"
+          ],
+          "checks": [
+            "model_index.json",
+            "shape_transformers_512/model.safetensors",
+            "shape_transformers_1024/model.safetensors",
+            "shape_transformers_1536/model.safetensors"
+          ]
+        },
+        {
+          "id": "dinov3",
+          "provider": "huggingface",
+          "repo_id": "cocktailpeanut/dinov3-vith16plus-pretrain-lvd1689m",
+          "revision": "2d7afabdb47f9219bc0de332edd3e78ed00c79b8",
+          "destination": "dinov3",
+          "include_prefixes": [
+            "config.json",
+            "preprocessor_config.json",
+            "model.safetensors",
+            "LICENSE.md"
+          ],
+          "checks": [
+            "config.json",
+            "model.safetensors"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "birefnet",
+      "model_sources": [
+        {
+          "id": "birefnet",
+          "provider": "huggingface",
+          "repo_id": "ZhengPeng7/BiRefNet",
+          "revision": "e2bf8e4460fc8fa32bba5ea4d94b3233d367b0e4",
+          "destination": ".",
+          "include_prefixes": [
+            "config.json",
+            "BiRefNet_config.py",
+            "birefnet.py",
+            "model.safetensors"
+          ],
+          "checks": [
+            "config.json",
+            "birefnet.py",
+            "model.safetensors"
+          ]
+        }
+      ]
+    }
+  ],
+  "nodes": [
+    {
+      "id": "generate",
+      "name": "Generate Mesh (Direct3D-V3)",
+      "input": "image",
+      "output": "mesh",
+      "weight_groups": [
+        "direct3d",
+        "birefnet"
+      ],
+      "model_sources": [
+        {
+          "id": "vecshape",
+          "provider": "huggingface",
+          "repo_id": "wushuang98/VecShape",
+          "revision": "91ce3b055dd3564e5db9f519e5a63195ce640050",
+          "destination": "vecshape",
+          "include_prefixes": [
+            "config.json",
+            "model_index.json",
+            "dit/",
+            "vae_decoder/"
+          ],
+          "checks": [
+            "model_index.json",
+            "dit/model.safetensors",
+            "vae_decoder/model.safetensors"
+          ]
+        },
+        {
+          "id": "dinov2",
+          "provider": "huggingface",
+          "repo_id": "facebook/dinov2-large",
+          "revision": "47b73eefe95e8d44ec3623f8890bd894b6ea2d6c",
+          "destination": "dinov2",
+          "include_prefixes": [
+            "config.json",
+            "preprocessor_config.json",
+            "model.safetensors"
+          ],
+          "checks": [
+            "config.json",
+            "model.safetensors"
+          ]
+        }
+      ],
+      "params_schema": [
+        {
+          "id": "resolution",
+          "label": "Resolution",
+          "type": "select",
+          "default": 1024,
+          "options": [
+            {
+              "value": 512,
+              "label": "512 (fast, 1 stage)"
+            },
+            {
+              "value": 1024,
+              "label": "1024 (512 -> 1024, default)"
+            },
+            {
+              "value": 1536,
+              "label": "1536 (adds the final stage, slowest)"
+            }
+          ],
+          "tooltip": "Final voxel resolution. Each step up adds one refinement stage and more detail."
+        },
+        {
+          "id": "steps",
+          "label": "Steps per Stage",
+          "type": "number",
+          "default": 15,
+          "min": 1,
+          "max": 50,
+          "step": 1,
+          "tooltip": "Diffusion steps for each Direct3D-V3 stage. 15 is the model default."
+        },
+        {
+          "id": "guidance",
+          "label": "Guidance (CFG)",
+          "type": "number",
+          "default": 4.0,
+          "min": 0,
+          "max": 15,
+          "step": 0.5,
+          "tooltip": "Classifier-free guidance per stage. 4.0 is the model default."
+        },
+        {
+          "id": "vecshape_steps",
+          "label": "Coarse Mesh Steps",
+          "type": "number",
+          "default": 50,
+          "min": 5,
+          "max": 100,
+          "step": 1,
+          "tooltip": "Sampling steps for the VecShape coarse mesh (stage 1)."
+        },
+        {
+          "id": "target_faces",
+          "label": "Target Faces",
+          "type": "number",
+          "default": 2000000,
+          "min": 0,
+          "max": 5000000,
+          "step": 100000,
+          "tooltip": "Simplify the final mesh to about this many triangles (at least 10,000). 0 keeps every face."
+        },
+        {
+          "id": "max_tokens",
+          "label": "Max Tokens",
+          "type": "number",
+          "default": 150000,
+          "min": 20000,
+          "max": 300000,
+          "step": 10000,
+          "tooltip": "Upper bound on sparse voxel patches per stage. Lower it if you run out of VRAM; fewer tokens can lose fine detail."
+        },
+        {
+          "id": "seed",
+          "label": "Seed",
+          "type": "number",
+          "default": 2026,
+          "min": -1,
+          "max": 2147483647,
+          "step": 1,
+          "tooltip": "-1 = random seed."
+        }
+      ]
+    },
+    {
+      "id": "refine",
+      "name": "Refine Mesh (Direct3D-V3)",
+      "input": "image",
+      "inputs": [
+        "image",
+        "mesh"
+      ],
+      "output": "mesh",
+      "params_schema": [
+        {
+          "id": "resolution",
+          "label": "Resolution",
+          "type": "select",
+          "default": 1024,
+          "options": [
+            {
+              "value": 512,
+              "label": "512 (fast, 1 stage)"
+            },
+            {
+              "value": 1024,
+              "label": "1024 (512 -> 1024, default)"
+            },
+            {
+              "value": 1536,
+              "label": "1536 (adds the final stage, slowest)"
+            }
+          ],
+          "tooltip": "Final voxel resolution. Each step up adds one refinement stage and more detail."
+        },
+        {
+          "id": "steps",
+          "label": "Steps per Stage",
+          "type": "number",
+          "default": 15,
+          "min": 1,
+          "max": 50,
+          "step": 1,
+          "tooltip": "Diffusion steps for each Direct3D-V3 stage. 15 is the model default."
+        },
+        {
+          "id": "guidance",
+          "label": "Guidance (CFG)",
+          "type": "number",
+          "default": 4.0,
+          "min": 0,
+          "max": 15,
+          "step": 0.5,
+          "tooltip": "Classifier-free guidance per stage. 4.0 is the model default."
+        },
+        {
+          "id": "target_faces",
+          "label": "Target Faces",
+          "type": "number",
+          "default": 2000000,
+          "min": 0,
+          "max": 5000000,
+          "step": 100000,
+          "tooltip": "Simplify the result to about this many triangles (at least 10,000). 0 keeps every face."
+        },
+        {
+          "id": "max_tokens",
+          "label": "Max Tokens",
+          "type": "number",
+          "default": 150000,
+          "min": 20000,
+          "max": 300000,
+          "step": 10000,
+          "tooltip": "Upper bound on sparse voxel patches per stage. Lower it if you run out of VRAM."
+        },
+        {
+          "id": "seed",
+          "label": "Seed",
+          "type": "number",
+          "default": 2026,
+          "min": -1,
+          "max": 2147483647,
+          "step": 1,
+          "tooltip": "-1 = random seed."
+        }
+      ],
+      "weight_groups": [
+        "direct3d",
+        "birefnet"
+      ]
+    },
+    {
+      "id": "texture",
+      "name": "Texture Mesh (UltraTex)",
+      "input": "image",
+      "inputs": [
+        "image",
+        "mesh"
+      ],
+      "output": "mesh",
+      "model_sources": [
+        {
+          "id": "ultratex",
+          "provider": "huggingface",
+          "repo_id": "Comfy-Org/UltraTex",
+          "revision": "42368baa82740df7888146a94989eb9f566651bd",
+          "destination": "ultratex",
+          "include_prefixes": [
+            "diffusion_models/flux-2-klein-base-9b_int8_convrot.safetensors",
+            "loras/flux-2-klein-9b_distill_lora_avg_rank_345_bf16.safetensors",
+            "loras/ultratex_flux2_klein_9b_albedo_lora_bf16.safetensors",
+            "embeddings/flux-2-klein-9b_empty_prompt.safetensors",
+            "vae/ultratex_flux2_vae_fp32.safetensors"
+          ],
+          "checks": [
+            "diffusion_models/flux-2-klein-base-9b_int8_convrot.safetensors",
+            "loras/flux-2-klein-9b_distill_lora_avg_rank_345_bf16.safetensors",
+            "loras/ultratex_flux2_klein_9b_albedo_lora_bf16.safetensors",
+            "embeddings/flux-2-klein-9b_empty_prompt.safetensors",
+            "vae/ultratex_flux2_vae_fp32.safetensors"
+          ]
+        }
+      ],
+      "params_schema": [
+        {
+          "id": "view_resolution",
+          "label": "View Resolution",
+          "type": "select",
+          "default": 1024,
+          "options": [
+            {
+              "value": 768,
+              "label": "768 (faster)"
+            },
+            {
+              "value": 1024,
+              "label": "1024 (default, as trained)"
+            },
+            {
+              "value": 1536,
+              "label": "1536 (sharper, slow, more VRAM)"
+            }
+          ],
+          "tooltip": "Size of each of the six generated views."
+        },
+        {
+          "id": "steps",
+          "label": "Steps",
+          "type": "number",
+          "default": 4,
+          "min": 1,
+          "max": 50,
+          "step": 1,
+          "tooltip": "Sampling steps. The distillation LoRA is made for 4."
+        },
+        {
+          "id": "texture_size",
+          "label": "Texture Size",
+          "type": "select",
+          "default": 2048,
+          "options": [
+            {
+              "value": 1024,
+              "label": "1024"
+            },
+            {
+              "value": 2048,
+              "label": "2048 (default)"
+            },
+            {
+              "value": 4096,
+              "label": "4096"
+            }
+          ],
+          "tooltip": "Resolution of the baked base-colour texture."
+        },
+        {
+          "id": "max_faces",
+          "label": "Max Faces",
+          "type": "number",
+          "default": 100000,
+          "min": 0,
+          "max": 2000000,
+          "step": 10000,
+          "tooltip": "Meshes without UVs are simplified to this many triangles before UV unwrapping. More faces keep more shape detail but unwrap much slower. 0 keeps every face."
+        },
+        {
+          "id": "color_match",
+          "label": "Match Input Colors",
+          "type": "number",
+          "default": 1.0,
+          "min": 0,
+          "max": 1,
+          "step": 0.1,
+          "tooltip": "Pull the texture's brightness, colour cast and saturation toward the input image. UltraTex removes lighting, which leaves colours brighter and more saturated; 0 keeps its raw albedo."
+        },
+        {
+          "id": "seed",
+          "label": "Seed",
+          "type": "number",
+          "default": 1,
+          "min": -1,
+          "max": 2147483647,
+          "step": 1,
+          "tooltip": "-1 = random seed."
+        }
+      ],
+      "weight_groups": [
+        "birefnet"
+      ]
+    }
+  ]
+}
