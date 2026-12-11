@@ -10,8 +10,8 @@ It creates:
 The pure-PyTorch shims/ for Direct3D-V3's CUDA-only extensions ship with the extension,
 so nothing is compiled.
 Weights:
-  all downloaded by Modly's model-download step. Generate and Refine share the Direct3D-V3 +
-  DINOv3 weight group (~17 GB); Generate adds VecShape + DINOv2 (~19 GB); Texture adds
+  all downloaded by Modly's model-download step. Generate and Refine share the Direct3D-V3 1.1 +
+  DINOv3 weight group (~21 GB); Generate adds VecShape + DINOv2 (~19 GB); Texture adds
   Comfy-Org/UltraTex (int8 FLUX.2 Klein 9B + LoRAs + VAE, ~12 GB). BiRefNet is shared by all.
 """
 import json
@@ -26,7 +26,7 @@ from pathlib import Path
 ROCM_WINDOWS_INDEX = "https://repo.amd.com/rocm/whl-multi-arch/"
 SOURCES = {
     # repo: (pinned commit, files). A file without a folder is a licence.
-    "DreamTechAI/Direct3D-V3": ("d18f498943257c430258dca739fa99824a43fb5a", [
+    "DreamTechAI/Direct3D-V3": ("9429fd8d11ceaea421c8d80f233a675115764431", [
         "direct3d/__init__.py", "direct3d/pipeline.py",
         "direct3d/models/__init__.py", "direct3d/models/checkpoint.py", "direct3d/models/decoder.py",
         "direct3d/models/image_encoder.py", "direct3d/models/sparse_atten.py", "direct3d/models/sparse_dit.py",

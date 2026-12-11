@@ -2,7 +2,9 @@
 
 fill_hole_cuda1 walks boundary edges into loops (same traversal as build_boundary_loops1)
 and ear-clips each loop by smallest interior angle, penalising ears whose closing edge
-already exists in the mesh (same scoring as ear_clipping_batch_kernel).
+already exists in the mesh (same scoring as ear_clipping_batch_kernel). With max_edge_length,
+a loop is filled only if every side and every diagonal it uses fits the limit; a loop that
+cannot be finished is dropped whole (Direct3D-V3 commit 9429fd8).
 """
 import math
 
@@ -47,9 +49,13 @@ def _boundary_loops(boundary_edges):
     return loops
 
 
-def _ear_clip(loop, verts, edge_keys):
+def _ear_clip(loop, verts, edge_keys, max_edge_length):
+    """Triangles for one loop, or [] if any edge it would need is longer than the limit."""
     idx = np.asarray(loop, dtype=np.int64)
     p = verts[idx]
+    limit_sq = max_edge_length ** 2
+    if ((p.astype(np.float64) - np.roll(p, -1, axis=0)) ** 2).sum(1).max() > limit_sq:  # kernel: double
+        return []
     normal = np.cross(p, np.roll(p, -1, axis=0)).sum(0)
     normal = normal / (np.linalg.norm(normal) + 1e-12)
     tris = []
@@ -66,18 +72,24 @@ def _ear_clip(loop, verts, edge_keys):
         keys = (np.minimum(prev, nxt) << 32) | np.maximum(prev, nxt)
         pos = np.searchsorted(edge_keys, keys).clip(max=len(edge_keys) - 1)
         theta = theta + 10.0 * (edge_keys[pos] == keys)
+        # Only the new diagonal needs the limit; the loop's own sides were checked above.
+        theta = np.where(((verts[prev].astype(np.float64) - verts[nxt]) ** 2).sum(1) > limit_sq, np.inf, theta)
         m = int(np.argmin(theta))  # first minimum, like the kernel's strict "<"
+        if theta[m] == np.inf:
+            return []  # the kernel drops a loop it cannot finish
         tris.append((prev[m], idx[m], nxt[m]))
         idx = np.delete(idx, m)
     return tris
 
 
-def fill_hole_cuda1(vertices, faces, boundary_edges, unique_edges):
+def fill_hole_cuda1(vertices, faces, boundary_edges, unique_edges, max_edge_length=math.inf):
+    if max_edge_length < 0:
+        raise RuntimeError("max_edge_length must be nonnegative")
     loops = _boundary_loops(boundary_edges)
     if not loops:
         return torch.empty((0, 3), dtype=torch.int32)
     verts = vertices.detach().float().cpu().numpy()
     ue = unique_edges.cpu().numpy().astype(np.int64)
     edge_keys = np.sort((ue.min(1) << 32) | ue.max(1))
-    tris = [t for loop in loops for t in _ear_clip(loop, verts, edge_keys)]
+    tris = [t for loop in loops for t in _ear_clip(loop, verts, edge_keys, max_edge_length)]
     return torch.tensor(tris, dtype=torch.int32).reshape(-1, 3)

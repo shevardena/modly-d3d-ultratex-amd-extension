@@ -218,8 +218,6 @@ class D3DUltraTexGenerator(BaseGenerator):
     # ---- Direct3D-V3 (shared by Generate and Refine) -------------------------------------
     def _direct3d(self, image, coarse, params, progress_cb, cancel_event, lo: int):
         """Direct3D-V3 cascade on a coarse mesh; reports progress from lo to 94."""
-        import torch
-
         weights = self.group_dir("direct3d")
         _alias_dinov3_rope()
         resolution = _choice(params, "resolution", 1024, STAGES)
@@ -227,14 +225,15 @@ class D3DUltraTexGenerator(BaseGenerator):
         seed = _num(params, "seed", 2026)
         if seed < 0:
             seed = random.randint(0, 2**31 - 1)
-        target_faces = _num(params, "target_faces", 2_000_000)
+        target_faces = _num(params, "target_faces", 4_000_000)
         target_faces = max(10_000, target_faces) if target_faces > 0 else None
 
         self._report(progress_cb, lo, "Loading Direct3D-V3…")
         from direct3d import Direct3DV3Pipeline
 
         pipe = Direct3DV3Pipeline(
-            weights / "direct3d", image_encoder=str(weights / "dinov3"), torch_dtype=torch.float16,
+            # torch_dtype=None: the model index picks it (bfloat16 for 1.1).
+            weights / "direct3d-1.1", image_encoder=str(weights / "dinov3"), torch_dtype=None,
             revision=None, local_files_only=True, stages=stages,
         ).to("cuda")
 
@@ -250,7 +249,7 @@ class D3DUltraTexGenerator(BaseGenerator):
                 image, coarse, resolution=resolution, seed=seed,
                 num_inference_steps=_num(params, "steps", 15),
                 guidance_scale=_num(params, "guidance", 4.0, float),
-                max_tokens=_num(params, "max_tokens", 150_000),
+                max_tokens=_num(params, "max_tokens", 180_000),
                 target_faces=target_faces,
                 on_sampling_step=on_step,
             )

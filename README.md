@@ -16,12 +16,15 @@ Image ──> TRELLIS.2 (texture off) ──> Refine Mesh ──────> Te
 | **Texture Mesh (UltraTex)** | image + mesh | Six normal views → FLUX.2 Klein 9B (int8) + UltraTex albedo LoRA paints six albedo views → baked onto UVs → PBR GLB. | `Comfy-Org/UltraTex` (~12.2 GB) |
 
 Weights are downloaded from each node's model view in Modly. Generate and Refine share one
-**weight group** (Direct3D-V3 stages + DINOv3, ~17 GB, in `models/d3d-ultratex/_shared/direct3d`),
+**weight group** (Direct3D-V3 1.1 stages + DINOv3, ~21 GB, in `models/d3d-ultratex/_shared/direct3d`),
 and all three share BiRefNet (`_shared/birefnet`), so nothing downloads twice. This extension
 replaces the separate direct3d-v3 extension.
 
 ## Notes
 
+- **Direct3D-V3 1.1:** 22-block stages run in bfloat16 (from the model index), defaults 180K tokens and 4M faces as
+  upstream. Its weights download to `_shared/direct3d/direct3d-1.1`; the 1.0 folder `_shared/direct3d/direct3d`
+  is no longer read and can be deleted (~14 GB).
 - **AMD:** int8 weights are de-quantized on the fly (convrot Hadamard rotation in PyTorch) and attention runs through
   PyTorch SDPA, so no CUDA kernels, Triton or Qwen text encoder are needed (the empty prompt is precomputed).
 - **Sampling:** ComfyUI's UltraTex recipe — 4 steps, Euler, Flux2 shift 2.02, distill LoRA 0.5 + albedo LoRA 1.0, seed 1.

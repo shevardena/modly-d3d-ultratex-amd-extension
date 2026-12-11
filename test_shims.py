@@ -111,5 +111,10 @@ unique_edges = torch.stack((uniq // 8, uniq % 8), 1).int().contiguous()
 filled = fillhole_cpp.fill_hole_cuda1(torch.tensor(cube.vertices, dtype=torch.float32), f, boundary, unique_edges)
 closed = trimesh.Trimesh(cube.vertices, np.concatenate((f.numpy(), filled.numpy())), process=False)
 assert filled.shape == (2, 3) and closed.is_watertight and closed.is_winding_consistent, filled
+# max_edge_length: the hole's sides are 1 and its only diagonals are sqrt(2).
+args = (torch.tensor(cube.vertices, dtype=torch.float32), f, boundary, unique_edges)
+assert torch.equal(fillhole_cpp.fill_hole_cuda1(*args, max_edge_length=1.5), filled)
+assert fillhole_cpp.fill_hole_cuda1(*args, max_edge_length=1.2).shape == (0, 3)  # diagonal too long: drop loop
+assert fillhole_cpp.fill_hole_cuda1(*args, max_edge_length=0.5).shape == (0, 3)  # side too long
 print("fillhole_cpp ok")
 print("ALL OK")
